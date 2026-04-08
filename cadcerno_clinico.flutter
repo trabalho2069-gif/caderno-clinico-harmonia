@@ -1,0 +1,479 @@
+import 'package:flutter/material.dart';
+import 'package:pdf/widgets.dart' as pw;
+import 'package:printing/printing.dart';
+import 'dart:io';
+import 'package:path_provider/path_provider.dart';
+import 'package:csv/csv.dart';
+
+void main() => runApp(ClinicaApp());
+
+class ClinicaApp extends StatelessWidget {
+  @override
+  Widget build(BuildContext context) {
+    return MaterialApp(
+      title: 'Caderno Clínico',
+      theme: ThemeData(
+        primaryColor: Color(0xFF004C54),
+        colorScheme: ColorScheme.fromSwatch().copyWith(secondary: Colors.teal),
+      ),
+      home: HomePage(),
+    );
+  }
+}
+
+// ---------- Página Inicial: Lista de Pacientes ----------
+class HomePage extends StatefulWidget {
+  @override
+  _HomePageState createState() => _HomePageState();
+}
+
+class _HomePageState extends State<HomePage> {
+  List<Map<String, dynamic>> pacientes = [];
+
+  @override
+  Widget build(BuildContext context) {
+    return Scaffold(
+      appBar: AppBar(title: Text('Pacientes')),
+      body: ListView.builder(
+        itemCount: pacientes.length,
+        itemBuilder: (context, index) {
+          final paciente = pacientes[index];
+          return ListTile(
+            title: Text(paciente['nome'] ?? 'Paciente ${index + 1}'),
+            subtitle: Text(paciente['email'] ?? ''),
+            trailing: IconButton(
+              icon: Icon(Icons.delete, color: Colors.red),
+              onPressed: () {
+                setState(() => pacientes.removeAt(index));
+              },
+            ),
+            onTap: () {
+              Navigator.push(
+                  context,
+                  MaterialPageRoute(
+                      builder: (_) => Page4(
+                            paciente: paciente,
+                            onSave: (data) {
+                              setState(() {
+                                pacientes[index] = data;
+                              });
+                            },
+                          )));
+            },
+          );
+        },
+      ),
+      floatingActionButton: FloatingActionButton(
+        child: Icon(Icons.add),
+        onPressed: () {
+          Navigator.push(
+              context,
+              MaterialPageRoute(
+                  builder: (_) => Page4(
+                        paciente: {'nome': '', 'email': ''},
+                        onSave: (data) {
+                          setState(() {
+                            pacientes.add(data);
+                          });
+                        },
+                      )));
+        },
+      ),
+    );
+  }
+}
+
+// ---------- Página 4 ----------
+class Page4 extends StatefulWidget {
+  final Map<String, dynamic> paciente;
+  final Function(Map<String, dynamic>) onSave;
+  Page4({required this.paciente, required this.onSave});
+
+  @override
+  _Page4State createState() => _Page4State();
+}
+
+class _Page4State extends State<Page4> {
+  String? humor;
+  bool outroHumor = false;
+  final outroHumorController = TextEditingController();
+  final comportamentoController = TextEditingController();
+  final transferenciaController = TextEditingController();
+  final nomeController = TextEditingController();
+  final emailController = TextEditingController();
+
+  @override
+  void initState() {
+    super.initState();
+    nomeController.text = widget.paciente['nome'] ?? '';
+    emailController.text = widget.paciente['email'] ?? '';
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return Scaffold(
+      appBar: AppBar(title: Text('Página 4 – Observações Clínicas')),
+      body: Padding(
+        padding: EdgeInsets.all(16),
+        child: ListView(
+          children: [
+            TextField(
+              controller: nomeController,
+              decoration: InputDecoration(labelText: 'Nome do paciente'),
+            ),
+            SizedBox(height: 8),
+            TextField(
+              controller: emailController,
+              decoration: InputDecoration(labelText: 'Email do paciente'),
+            ),
+            SizedBox(height: 16),
+            Text('Humor do paciente'),
+            DropdownButton<String>(
+              isExpanded: true,
+              value: humor,
+              items: ['Calmo', 'Ansioso', 'Agitado', 'Triste', 'Neutro', 'Outro']
+                  .map((h) => DropdownMenuItem(value: h, child: Text(h)))
+                  .toList(),
+              onChanged: (val) {
+                setState(() {
+                  humor = val;
+                  outroHumor = val == 'Outro';
+                });
+              },
+            ),
+            if (outroHumor)
+              TextField(
+                controller: outroHumorController,
+                decoration: InputDecoration(labelText: 'Descreva o humor'),
+              ),
+            SizedBox(height: 16),
+            TextField(
+              controller: comportamentoController,
+              maxLines: 4,
+              decoration: InputDecoration(
+                  labelText: 'Observações sobre comportamento',
+                  border: OutlineInputBorder()),
+            ),
+            SizedBox(height: 16),
+            TextField(
+              controller: transferenciaController,
+              maxLines: 4,
+              decoration: InputDecoration(
+                  labelText: 'Transferência / Contratransferência',
+                  border: OutlineInputBorder()),
+            ),
+            SizedBox(height: 20),
+            ElevatedButton(
+              child: Text('Próxima Página'),
+              onPressed: () {
+                final data = {
+                  'nome': nomeController.text,
+                  'email': emailController.text,
+                  'humor': outroHumor ? outroHumorController.text : humor,
+                  'comportamento': comportamentoController.text,
+                  'transferencia': transferenciaController.text
+                };
+                widget.onSave(data);
+                Navigator.push(
+                    context,
+                    MaterialPageRoute(
+                        builder: (_) => Page5(pacienteData: data)));
+              },
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+// ---------- Página 5 ----------
+class Page5 extends StatefulWidget {
+  final Map<String, dynamic> pacienteData;
+  Page5({required this.pacienteData});
+
+  @override
+  _Page5State createState() => _Page5State();
+}
+
+class _Page5State extends State<Page5> {
+  final evolucaoController = TextEditingController();
+  final proximosController = TextEditingController();
+  final tarefasController = TextEditingController();
+  final observacoesController = TextEditingController();
+  Map<String, bool> bloqueios = {
+    'Emocional': false,
+    'Resistência': false,
+    'Memória traumática': false,
+    'Outro': false,
+  };
+  final outroBloqueioController = TextEditingController();
+
+  @override
+  Widget build(BuildContext context) {
+    return Scaffold(
+      appBar: AppBar(title: Text('Página 5 – Evolução e Planejamento')),
+      body: Padding(
+        padding: EdgeInsets.all(16),
+        child: ListView(
+          children: [
+            TextField(
+              controller: evolucaoController,
+              decoration: InputDecoration(
+                  labelText: 'Resumo da evolução', border: OutlineInputBorder()),
+            ),
+            SizedBox(height: 16),
+            Text('Bloqueios identificados:'),
+            ...bloqueios.keys.map((key) => CheckboxListTile(
+                  title: Text(key),
+                  value: bloqueios[key],
+                  onChanged: (val) {
+                    setState(() => bloqueios[key] = val!);
+                  },
+                )),
+            if (bloqueios['Outro'] == true)
+              TextField(
+                controller: outroBloqueioController,
+                decoration: InputDecoration(labelText: 'Descreva o bloqueio'),
+              ),
+            SizedBox(height: 16),
+            TextField(
+              controller: proximosController,
+              decoration: InputDecoration(
+                  labelText: 'Próximos passos', border: OutlineInputBorder()),
+            ),
+            SizedBox(height: 16),
+            TextField(
+              controller: tarefasController,
+              decoration: InputDecoration(
+                  labelText: 'Tarefas para o paciente',
+                  border: OutlineInputBorder()),
+            ),
+            SizedBox(height: 16),
+            TextField(
+              controller: observacoesController,
+              maxLines: 4,
+              decoration: InputDecoration(
+                  labelText: 'Observações do analista',
+                  border: OutlineInputBorder()),
+            ),
+            SizedBox(height: 20),
+            ElevatedButton(
+              child: Text('Próxima Página'),
+              onPressed: () {
+                final data = {
+                  ...widget.pacienteData,
+                  'evolucao': evolucaoController.text,
+                  'proximos': proximosController.text,
+                  'tarefas': tarefasController.text,
+                  'observacoes': observacoesController.text,
+                  'bloqueios': bloqueios,
+                  'outroBloqueio': outroBloqueioController.text,
+                };
+                Navigator.push(
+                    context,
+                    MaterialPageRoute(
+                        builder: (_) => Page6(pacienteData: data)));
+              },
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+// ---------- Página 6 ----------
+class Page6 extends StatefulWidget {
+  final Map<String, dynamic> pacienteData;
+  Page6({required this.pacienteData});
+
+  @override
+  _Page6State createState() => _Page6State();
+}
+
+class _Page6State extends State<Page6> {
+  Map<String, bool> tecnicas = {
+    'Hipnose clínica': false,
+    'Análise do sonho': false,
+    'Relaxamento guiado': false,
+    'Reestruturação cognitiva': false,
+  };
+  int indicador = 3;
+  final assinaturaController = TextEditingController();
+
+  @override
+  Widget build(BuildContext context) {
+    return Scaffold(
+      appBar: AppBar(title: Text('Página 6 – Checklists e Indicadores')),
+      body: Padding(
+        padding: EdgeInsets.all(16),
+        child: ListView(
+          children: [
+            Text('Técnicas aplicadas:'),
+            ...tecnicas.keys.map((key) => CheckboxListTile(
+                  title: Text(key),
+                  value: tecnicas[key],
+                  onChanged: (val) => setState(() => tecnicas[key] = val!),
+                )),
+            SizedBox(height: 16),
+            Text('Indicador de progresso: $indicador'),
+            Slider(
+              value: indicador.toDouble(),
+              min: 1,
+              max: 5,
+              divisions: 4,
+              label: indicador.toString(),
+              onChanged: (val) => setState(() => indicador = val.toInt()),
+            ),
+            SizedBox(height: 16),
+            TextField(
+              controller: assinaturaController,
+              decoration: InputDecoration(
+                  labelText: 'Assinatura do analista (opcional)',
+                  border: OutlineInputBorder()),
+            ),
+            SizedBox(height: 20),
+            ElevatedButton(
+              child: Text('Próxima Página'),
+              onPressed: () {
+                final data = {
+                  ...widget.pacienteData,
+                  'tecnicas': tecnicas,
+                  'indicador': indicador,
+                  'assinatura': assinaturaController.text,
+                };
+                Navigator.push(
+                    context,
+                    MaterialPageRoute(
+                        builder: (_) => Page7(pacienteData: data)));
+              },
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+// ---------- Página 7 ----------
+class Page7 extends StatefulWidget {
+  final Map<String, dynamic> pacienteData;
+  Page7({required this.pacienteData});
+
+  @override
+  _Page7State createState() => _Page7State();
+}
+
+class _Page7State extends State<Page7> {
+  final notasController = TextEditingController();
+
+  @override
+  Widget build(BuildContext context) {
+    return Scaffold(
+      appBar: AppBar(title: Text('Página 7 – Notas Adicionais')),
+      body: Padding(
+        padding: EdgeInsets.all(16),
+        child: ListView(
+          children: [
+            TextField(
+              controller: notasController,
+              maxLines: 6,
+              decoration: InputDecoration(
+                  labelText: 'Notas adicionais / insights / referências',
+                  border: OutlineInputBorder()),
+            ),
+            SizedBox(height: 20),
+            ElevatedButton(
+              child: Text('Exportar PDF'),
+              onPressed: exportPDF,
+            ),
+            ElevatedButton(
+              child: Text('Exportar CSV'),
+              onPressed: exportCSV,
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  void exportPDF() async {
+    final pdf = pw.Document();
+    final data = widget.pacienteData;
+    pdf.addPage(pw.MultiPage(
+      build: (context) => [
+        pw.Text('Paciente: ${data['nome']}', style: pw.TextStyle(fontSize: 18)),
+        pw.Text('Humor: ${data['humor']}'),
+        pw.Text('Comportamento: ${data['comportamento']}'),
+        pw.Text('Transferência: ${data['transferencia']}'),
+        pw.Text('Resumo da evolução: ${data['evolucao']}'),
+        pw.Text(
+            'Bloqueios: ${(data['bloqueios'] as Map<String, bool>).entries.where((e) => e.value).map((e) => e.key == "Outro" ? data['outroBloqueio'] : e.key).join(", ")}'),
+        pw.Text('Próximos passos: ${data['proximos']}'),
+        pw.Text('Tarefas: ${data['tarefas']}'),
+        pw.Text('Observações do analista: ${data['observacoes']}'),
+        pw.Text(
+            'Técnicas aplicadas: ${(data['tecnicas'] as Map<String, bool>).entries.where((e) => e.value).map((e) => e.key).join(", ")}'),
+        pw.Text('Indicador: ${data['indicador']}'),
+        pw.Text('Assinatura: ${data['assinatura']}'),
+        pw.Text('Notas adicionais: ${notasController.text}'),
+      ],
+    ));
+    await Printing.layoutPdf(onLayout: (format) async => pdf.save());
+  }
+
+  void exportCSV() async {
+    final data = widget.pacienteData;
+    List<List<String>> csvData = [
+      [
+        'Nome',
+        'Email',
+        'Humor',
+        'Comportamento',
+        'Transferência',
+        'Resumo evolução',
+        'Bloqueios',
+        'Próximos passos',
+        'Tarefas',
+        'Observações',
+        'Técnicas',
+        'Indicador',
+        'Assinatura',
+        'Notas adicionais'
+      ],
+      [
+        data['nome'] ?? '',
+        data['email'] ?? '',
+        data['humor'] ?? '',
+        data['comportamento'] ?? '',
+        data['transferencia'] ?? '',
+        data['evolucao'] ?? '',
+        (data['bloqueios'] as Map<String, bool>)
+            .entries
+            .where((e) => e.value)
+            .map((e) => e.key == 'Outro' ? data['outroBloqueio'] : e.key)
+            .join(', '),
+        data['proximos'] ?? '',
+        data['tarefas'] ?? '',
+        data['observacoes'] ?? '',
+        (data['tecnicas'] as Map<String, bool>)
+            .entries
+            .where((e) => e.value)
+            .map((e) => e.key)
+            .join(', '),
+        data['indicador'].toString(),
+        data['assinatura'] ?? '',
+        notasController.text,
+      ]
+    ];
+
+    String csv = const ListToCsvConverter().convert(csvData);
+    final directory = await getApplicationDocumentsDirectory();
+    final path = '${directory.path}/${data['nome']}_registro.csv';
+    final file = File(path);
+    await file.writeAsString(csv);
+    ScaffoldMessenger.of(context)
+        .showSnackBar(SnackBar(content: Text('CSV salvo em $path')));
+  }
+}
